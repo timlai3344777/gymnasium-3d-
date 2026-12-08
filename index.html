@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>3D 室內籃球體育館 — 第一人稱空間漫遊</title>
+  <style>
+    :root {
+      --bg-glass: rgba(16, 19, 25, 0.72);
+      --border-glass: rgba(255, 255, 255, 0.14);
+      --accent: #e59035;
+      --accent-soft: rgba(229, 144, 53, 0.22);
+      --text-main: #f4f1ea;
+      --text-sub: #b6b1a8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0e1014;
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Segoe UI", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Crosshair */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 12px;
+      height: 12px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      z-index: 10;
+    }
+    #crosshair::before, #crosshair::after {
+      content: "";
+      position: absolute;
+      background: rgba(255, 255, 255, 0.75);
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.65);
+    }
+    #crosshair::before { left: 5px; top: 0; width: 2px; height: 12px; }
+    #crosshair::after { top: 5px; left: 0; width: 12px; height: 2px; }
+    body.locked #crosshair { opacity: 0.85; }
+
+    /* Loading & Entry Overlay */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(22, 24, 30, 0.58) 0%, rgba(10, 12, 16, 0.84) 100%);
+      backdrop-filter: blur(8px);
+      z-index: 30;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+    #overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .card {
+      width: min(520px, 92vw);
+      background: rgba(20, 23, 30, 0.88);
+      border: 1px solid var(--border-glass);
+      border-radius: 18px;
+      padding: 28px 30px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid rgba(229, 144, 53, 0.38);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    .card h1 {
+      font-size: 24px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: 0.02em;
+    }
+    .card p {
+      color: var(--text-sub);
+      font-size: 14px;
+      line-height: 1.65;
+      margin-bottom: 18px;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+    .ctrl-item {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.11);
+      color: #fff;
+      white-space: nowrap;
+    }
+
+    .progress-wrap {
+      margin-bottom: 16px;
+    }
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--text-sub);
+      margin-bottom: 6px;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.09);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #d87a24, #f4b350);
+      transition: width 0.2s ease;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 13px 18px;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #15120e;
+      background: linear-gradient(135deg, #f0a448, #df7b22);
+      box-shadow: 0 8px 24px rgba(229, 144, 53, 0.35);
+      transition: transform 0.15s ease, filter 0.15s ease, opacity 0.2s ease;
+    }
+    .btn-primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn-primary:disabled { opacity: 0.45; cursor: wait; }
+
+    /* Top-Left Compact HUD */
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: opacity 0.25s ease;
+    }
+    #hud.hidden { opacity: 0; pointer-events: none; }
+
+    .hud-pill {
+      background: var(--bg-glass);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-glass);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hud-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .hud-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .hud-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(229, 144, 53, 0.6);
+      color: #ffd59e;
+    }
+
+    #audio-status {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      z-index: 20;
+      background: var(--bg-glass);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-glass);
+      border-radius: 10px;
+      padding: 8px 13px;
+      font-size: 12px;
+      color: var(--text-sub);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #666;
+    }
+    .dot.on {
+      background: #4cd964;
+      box-shadow: 0 0 8px rgba(76, 217, 100, 0.75);
+    }
+
+    input[type="range"] {
+      width: 78px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    #hint-bottom {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      z-index: 20;
+      background: var(--bg-glass);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-glass);
+      border-radius: 10px;
+      padding: 8px 13px;
+      font-size: 12px;
+      color: var(--text-sub);
+    }
+
+    /* Mobile Dual-Thumb Controls */
+    #mobile-controls {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+      touch-action: none;
+    }
+    body.is-touch #mobile-controls { display: block; }
+    body.is-touch #hint-bottom { display: none; }
+
+    #look-zone {
+      position: absolute;
+      inset: 0;
+      pointer-events: auto;
+      touch-action: none;
+    }
+
+    #joystick-zone {
+      position: absolute;
+      left: max(20px, env(safe-area-inset-left, 20px));
+      bottom: max(20px, env(safe-area-inset-bottom, 20px));
+      width: 132px;
+      height: 132px;
+      border-radius: 50%;
+      background: rgba(16, 19, 25, 0.45);
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+      touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    #joystick-zone.sprinting {
+      border-color: rgba(240, 164, 72, 0.85);
+      box-shadow: 0 0 22px rgba(229, 144, 53, 0.35);
+    }
+    #joystick-knob {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, rgba(255, 224, 178, 0.95), rgba(229, 144, 53, 0.85));
+      border: 2px solid rgba(255, 255, 255, 0.7);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+      transform: translate(0px, 0px);
+      pointer-events: none;
+    }
+
+    #mobile-actions {
+      position: absolute;
+      right: max(20px, env(safe-area-inset-right, 20px));
+      bottom: max(20px, env(safe-area-inset-bottom, 20px));
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .touch-act-btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      background: rgba(16, 19, 25, 0.62);
+      backdrop-filter: blur(8px);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      touch-action: none;
+      cursor: pointer;
+    }
+    .touch-act-btn:active, .touch-act-btn.active {
+      background: rgba(229, 144, 53, 0.45);
+      border-color: rgba(244, 179, 80, 0.9);
+      color: #fff;
+    }
+
+    /* Portrait Orientation Prompt on Mobile */
+    #rotate-prompt {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(12, 14, 18, 0.94);
+      backdrop-filter: blur(10px);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 14px;
+    }
+    #rotate-prompt.show { display: flex; }
+    .phone-icon {
+      width: 54px;
+      height: 86px;
+      border: 3px solid var(--accent);
+      border-radius: 10px;
+      position: relative;
+      animation: rotatePhone 2.2s ease-in-out infinite;
+    }
+    .phone-icon::after {
+      content: "";
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      width: 14px;
+      height: 3px;
+      transform: translateX(-50%);
+      border-radius: 2px;
+      background: var(--accent);
+    }
+    @keyframes rotatePhone {
+      0%, 25% { transform: rotate(0deg); }
+      55%, 85% { transform: rotate(-90deg); }
+      100% { transform: rotate(0deg); }
+    }
+
+    /* Compact Responsive Layout for Mobile Landscape */
+    @media (max-height: 540px), (max-width: 900px) {
+      .card {
+        padding: 16px 20px;
+        max-height: 92vh;
+        overflow-y: auto;
+      }
+      .card h1 { font-size: 18px; margin-bottom: 4px; }
+      .card p { font-size: 12.5px; margin-bottom: 10px; line-height: 1.45; }
+      .controls-grid { gap: 6px; margin-bottom: 12px; }
+      .ctrl-item { padding: 6px 8px; font-size: 11.5px; }
+      .btn-primary { padding: 10px 14px; font-size: 14px; }
+      #hud {
+        top: max(8px, env(safe-area-inset-top, 8px));
+        left: max(10px, env(safe-area-inset-left, 10px));
+        max-width: calc(100vw - 24px);
+      }
+      .hud-pill {
+        padding: 6px 10px;
+        gap: 6px;
+        font-size: 11.5px;
+      }
+      .hud-btn { padding: 4px 8px; font-size: 11px; }
+      body.is-touch #audio-status {
+        bottom: auto;
+        left: auto;
+        top: max(8px, env(safe-area-inset-top, 8px));
+        right: max(10px, env(safe-area-inset-right, 10px));
+        padding: 6px 10px;
+        font-size: 11px;
+        gap: 6px;
+      }
+      body.is-touch #audio-text { display: none; }
+      body.is-touch #telemetry-pill { display: none; }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="crosshair"></div>
+
+  <div id="hud">
+    <div class="hud-pill">
+      <span style="font-weight:600;color:#ffd59e;">視角傳送</span>
+      <button class="hud-btn active" data-preset="0">1 參考圖看台</button>
+      <button class="hud-btn" data-preset="1">2 球場中央</button>
+      <button class="hud-btn" data-preset="2">3 主籃框下</button>
+      <button class="hud-btn" data-preset="3">4 後方看台頂</button>
+      <button class="hud-btn" id="btn-bounce" title="按 E 在前方拍籃球測試空間殘響">🏀 拍球試音 (E)</button>
+      <button class="hud-btn" id="btn-fs" title="切換全螢幕橫向模式">⛶ 全螢幕</button>
+    </div>
+    <div class="hud-pill" id="telemetry-pill" style="font-size:11.5px;color:var(--text-sub);">
+      <span id="surface-label">位置：近側看台頂部</span>
+      <span>•</span>
+      <span id="coords-label">X: 0.0m, Y: 2.9m, Z: 11.4m</span>
+    </div>
+  </div>
+
+  <div id="audio-status">
+    <span class="dot" id="audio-dot"></span>
+    <span id="audio-text">空間音效待啟動</span>
+    <button class="hud-btn" id="btn-mute">靜音 (M)</button>
+    <input type="range" id="vol-slider" min="0" max="1" step="0.05" value="0.85" title="音量" />
+  </div>
+
+  <div id="hint-bottom">按 <span class="kbd">ESC</span> 解鎖滑鼠 • <span class="kbd">H</span> 隱藏介面 • <span class="kbd">F</span> 鎖定視角</div>
+
+  <!-- Mobile Dual-Thumb Landscape Controls -->
+  <div id="mobile-controls">
+    <div id="look-zone"></div>
+    <div id="joystick-zone" aria-label="移動搖桿">
+      <div id="joystick-knob"></div>
+    </div>
+    <div id="mobile-actions">
+      <button class="touch-act-btn" id="touch-crouch">蹲下</button>
+      <button class="touch-act-btn" id="touch-bounce">🏀<span style="font-size:10px;">拍球</span></button>
+      <button class="touch-act-btn" id="touch-jump">⬆<span style="font-size:10px;">跳躍</span></button>
+    </div>
+  </div>
+
+  <!-- Portrait Mode Guidance for Mobile -->
+  <div id="rotate-prompt">
+    <div class="phone-icon"></div>
+    <h2 style="font-size:19px;">請將手機橫向旋轉</h2>
+    <p style="font-size:13.5px;color:var(--text-sub);max-width:300px;line-height:1.6;">
+      橫向持握可使用「左拇指搖桿移動 ＋ 右拇指滑動轉視角」，完整體驗 3D 籃球館與空間音效。
+    </p>
+    <button class="hud-btn" id="btn-dismiss-rotate" style="padding:8px 16px;">仍要直向瀏覽</button>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <div class="badge">BLENDER → THREE.JS + WEB AUDIO HRTF</div>
+      <h1>室內籃球體育館 3D 空間漫遊</h1>
+      <p>
+        由 Blender 建模匯出並搭配物理光影反射與 Web Audio 空間殘響引擎。
+        踩在反光楓木地板與木製看台時會即時合成對應材質的腳步聲、球鞋摩擦聲與體育館回音，天花板空調風管與計分板也具有 3D 方位音效。
+      </p>
+      <div class="controls-grid">
+        <div class="ctrl-item"><span>前後左右走動</span><span class="kbd">W A S D</span></div>
+        <div class="ctrl-item"><span>跑步（含鞋底摩擦音）</span><span class="kbd">Shift</span></div>
+        <div class="ctrl-item"><span>跳躍 / 蹲下</span><span class="kbd">Space / C</span></div>
+        <div class="ctrl-item"><span>第一人稱環顧</span><span class="kbd">滑鼠移動</span></div>
+        <div class="ctrl-item"><span>快速切換視角</span><span class="kbd">1 ~ 4</span></div>
+        <div class="ctrl-item"><span>試拍籃球聽殘響</span><span class="kbd">E</span></div>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-label">
+          <span id="load-status">正在載入 3D 體育館場景...</span>
+          <span id="load-pct">0%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="load-fill"></div></div>
+      </div>
+      <button class="btn-primary" id="btn-enter" disabled>場景載入中...</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+    import { GymSpatialAudio } from "./spatial-audio.js";
+
+    // --- DOM Refs ---
+    const container = document.getElementById("canvas-container");
+    const overlay = document.getElementById("overlay");
+    const btnEnter = document.getElementById("btn-enter");
+    const loadStatus = document.getElementById("load-status");
+    const loadPct = document.getElementById("load-pct");
+    const loadFill = document.getElementById("load-fill");
+    const hud = document.getElementById("hud");
+    const surfaceLabel = document.getElementById("surface-label");
+    const coordsLabel = document.getElementById("coords-label");
+    const audioDot = document.getElementById("audio-dot");
+    const audioText = document.getElementById("audio-text");
+    const btnMute = document.getElementById("btn-mute");
+    const volSlider = document.getElementById("vol-slider");
+    const btnBounce = document.getElementById("btn-bounce");
+    const btnFs = document.getElementById("btn-fs");
+    const joystickZone = document.getElementById("joystick-zone");
+    const joystickKnob = document.getElementById("joystick-knob");
+    const lookZone = document.getElementById("look-zone");
+    const touchJump = document.getElementById("touch-jump");
+    const touchCrouch = document.getElementById("touch-crouch");
+    const touchBounce = document.getElementById("touch-bounce");
+    const rotatePrompt = document.getElementById("rotate-prompt");
+    const btnDismissRotate = document.getElementById("btn-dismiss-rotate");
+
+    // Detect touch/mobile devices for dual-thumb landscape controls
+    const isTouchDevice =
+      window.matchMedia("(pointer: coarse)").matches ||
+      "ontouchstart" in window ||
+      navigator.maxTouchPoints > 0;
+    if (isTouchDevice) {
+      document.body.classList.add("is-touch");
+    }
+
+    let rotateDismissed = false;
+    function updateOrientationPrompt() {
+      if (!isTouchDevice || rotateDismissed) {
+        rotatePrompt.classList.remove("show");
+        return;
+      }
+      const isPortrait = window.innerHeight > window.innerWidth;
+      rotatePrompt.classList.toggle("show", isPortrait);
+    }
+    updateOrientationPrompt();
+    btnDismissRotate.addEventListener("click", () => {
+      rotateDismissed = true;
+      rotatePrompt.classList.remove("show");
+    });
+
+    async function tryFullscreenLandscape() {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock("landscape");
+        }
+      } catch (_) {}
+    }
+
+    btnFs.addEventListener("click", async () => {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen().catch(() => {});
+      } else {
+        await tryFullscreenLandscape();
+      }
+    });
+
+    // --- Renderer & Post-Processing ---
+    RectAreaLightUniformsLib.init();
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdcd6cc);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 120);
+
+    // --- Custom Gymnasium PMREM Environment Map ---
+    function buildGymEnvMap() {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x8a7e6e);
+
+      // Warm ceiling & wood floor bounce box
+      const boxGeo = new THREE.BoxGeometry(37, 9.5, 25);
+      const boxMats = [
+        new THREE.MeshBasicMaterial({ color: 0x7b5b49, side: THREE.BackSide }), // +X brick wall
+        new THREE.MeshBasicMaterial({ color: 0x9b9286, side: THREE.BackSide }), // -X cmu wall
+        new THREE.MeshBasicMaterial({ color: 0xbcb09b, side: THREE.BackSide }), // +Y beige roof
+        new THREE.MeshBasicMaterial({ color: 0x9b682c, side: THREE.BackSide }), // -Y maple floor bounce
+        new THREE.MeshBasicMaterial({ color: 0x9c9286, side: THREE.BackSide }), // +Z near wall
+        new THREE.MeshBasicMaterial({ color: 0x9c9286, side: THREE.BackSide }), // -Z back wall
+      ];
+      const roomBox = new THREE.Mesh(boxGeo, boxMats);
+      roomBox.position.y = 4.75;
+      envScene.add(roomBox);
+
+      // Bright LED ceiling cards in env map for realistic glossy floor reflections
+      const ledGeo = new THREE.PlaneGeometry(1.3, 0.55);
+      const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff8eb, side: THREE.DoubleSide });
+      for (const lx of [-12.5, -4.2, 4.2, 12.5]) {
+        for (const lz of [-9.2, -4.6, 0.0, 4.6, 9.2]) {
+          const m = new THREE.Mesh(ledGeo, ledMat);
+          m.position.set(lx, 7.9, lz);
+          m.rotation.x = Math.PI * 0.5;
+          envScene.add(m);
+        }
+      }
+
+      // Bright clerestory daylight strips in env map
+      const winMat = new THREE.MeshBasicMaterial({ color: 0xe6f2ff, side: THREE.DoubleSide });
+      const winBack = new THREE.Mesh(new THREE.PlaneGeometry(29, 1.3), winMat);
+      winBack.position.set(0, 7.25, -12.3);
+      envScene.add(winBack);
+      const winRight = new THREE.Mesh(new THREE.PlaneGeometry(22, 1.3), winMat);
+      winRight.position.set(18.3, 7.2, 0);
+      winRight.rotation.y = -Math.PI * 0.5;
+      envScene.add(winRight);
+
+      const rt = pmrem.fromScene(envScene, 0.035);
+      pmrem.dispose();
+      return rt.texture;
+    }
+
+    scene.environment = buildGymEnvMap();
+
+    // --- Architectural Lighting (Balanced RectAreaLights + Overhead PointLights + Soft Shadows) ---
+    const hemiLight = new THREE.HemisphereLight(0xf6efe5, 0x9c6c38, 0.85);
+    scene.add(hemiLight);
+
+    // 4 RectAreaLights (2 overhead LED banks + 2 clerestory daylight strips) — stays well under GPU uniform limits
+    for (const lx of [-8.0, 8.0]) {
+      const strip = new THREE.RectAreaLight(0xfff5e4, 4.2, 6.5, 18.0);
+      strip.position.set(lx, 7.80, 0.0);
+      strip.lookAt(lx, 0, 0.0);
+      scene.add(strip);
+    }
+
+    const winLightRight = new THREE.RectAreaLight(0xdcebff, 6.0, 21.0, 1.3);
+    winLightRight.position.set(18.1, 7.2, 0);
+    winLightRight.lookAt(0, 1.5, 0);
+    scene.add(winLightRight);
+
+    const winLightBack = new THREE.RectAreaLight(0xdcebff, 5.5, 29.0, 1.3);
+    winLightBack.position.set(0, 7.25, -12.1);
+    winLightBack.lookAt(0, 1.5, 0);
+    scene.add(winLightBack);
+
+    // 4 subtle overhead PointLights for crisp local shading on hoops, bleachers & floor
+    for (const px of [-9.5, 9.5]) {
+      for (const pz of [-5.5, 5.5]) {
+        const pl = new THREE.PointLight(0xfff4e2, 42.0, 32.0, 1.4);
+        pl.position.set(px, 7.4, pz);
+        scene.add(pl);
+      }
+    }
+
+    // Primary soft shadow-casting directional light (from upper right clerestory + overhead angle)
+    const dirLight = new THREE.DirectionalLight(0xfff6ea, 1.55);
+    dirLight.position.set(10.0, 14.0, -5.0);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 45;
+    dirLight.shadow.camera.left = -21;
+    dirLight.shadow.camera.right = 21;
+    dirLight.shadow.camera.top = 16;
+    dirLight.shadow.camera.bottom = -16;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const fillDir = new THREE.DirectionalLight(0xeef3ff, 0.65);
+    fillDir.position.set(-10.0, 12.0, 8.0);
+    scene.add(fillDir);
+
+    // --- Interactive Basketball (for acoustic bounce test) ---
+    const ballGeo = new THREE.SphereGeometry(0.12, 24, 24);
+    const ballMat = new THREE.MeshStandardMaterial({ color: 0xc95518, roughness: 0.52, metalness: 0.05 });
+    const basketball = new THREE.Mesh(ballGeo, ballMat);
+    basketball.castShadow = true;
+    basketball.visible = false;
+    scene.add(basketball);
+    const ballState = { active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), bounces: 0 };
+
+    // --- Load GLB Exported from Blender ---
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const loader = new GLTFLoader();
+    loader.load(
+      "./gymnasium.glb",
+      (gltf) => {
+        const model = gltf.scene;
+        model.traverse((child) => {
+          if (!child.isMesh) return;
+          const mat = child.material;
+          const mats = Array.isArray(mat) ? mat : [mat];
+          let isFloor = child.name.includes("Court_Floor");
+          let isGlass = child.name.includes("Backboard");
+          let isLED = child.name.includes("LED_Face") || child.name.includes("Win_") || child.name.includes("Door_Left_Glass");
+
+          for (const m of mats) {
+            if (!m) continue;
+            for (const texKey of ["map", "roughnessMap", "normalMap", "bumpMap", "emissiveMap"]) {
+              if (m[texKey]) {
+                m[texKey].anisotropy = maxAniso;
+              }
+            }
+            if (isFloor) {
+              m.envMapIntensity = 1.25;
+              if ("clearcoat" in m) {
+                m.clearcoat = 0.92;
+                m.clearcoatRoughness = 0.11;
+              }
+            } else if (isGlass) {
+              m.transparent = true;
+              m.depthWrite = false;
+              m.envMapIntensity = 1.3;
+            } else if (m.name && m.name.includes("ScoreboardFace")) {
+              m.emissiveIntensity = 1.9;
+            } else {
+              m.envMapIntensity = 0.85;
+            }
+          }
+
+          if (isFloor) {
+            child.receiveShadow = true;
+            child.castShadow = false;
+          } else if (isLED) {
+            child.castShadow = false;
+            child.receiveShadow = false;
+          } else if (isGlass) {
+            child.castShadow = false;
+            child.renderOrder = 2;
+          } else {
+            child.castShadow = true;
+            child.receiveShadow = true;
+          }
+        });
+
+        scene.add(model);
+        loadStatus.textContent = "場景就緒！";
+        loadPct.textContent = "100%";
+        loadFill.style.width = "100%";
+        btnEnter.disabled = false;
+        btnEnter.textContent = "點擊進入體育館第一人稱漫遊";
+      },
+      (xhr) => {
+        if (xhr.total > 0) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          loadPct.textContent = `${pct}%`;
+          loadFill.style.width = `${pct}%`;
+        }
+      },
+      (err) => {
+        console.error(err);
+        loadStatus.textContent = "載入 gymnasium.glb 失敗，請確認透過 HTTP 伺服器開啟。";
+      }
+    );
+
+    // --- First-Person Controls, Presets & Spatial Audio ---
+    const audio = new GymSpatialAudio();
+
+    const presets = [
+      { name: "近側看台頂部（參考圖視角）", pos: new THREE.Vector3(0.0, 3.54, 11.4), lookAt: new THREE.Vector3(0.0, 2.2, -2.5) },
+      { name: "球場中央圓圈", pos: new THREE.Vector3(0.0, 1.70, 0.0), lookAt: new THREE.Vector3(-12.5, 2.2, 0.0) },
+      { name: "左側主籃框下方", pos: new THREE.Vector3(-10.5, 1.70, 0.0), lookAt: new THREE.Vector3(-12.6, 3.3, 0.0) },
+      { name: "後方看台高處", pos: new THREE.Vector3(0.0, 3.54, -11.4), lookAt: new THREE.Vector3(0.0, 2.2, 2.5) },
+    ];
+
+    const player = {
+      pos: presets[0].pos.clone(),
+      vel: new THREE.Vector3(),
+      onGround: true,
+      crouching: false,
+      eyeHeight: 1.70,
+      bobPhase: 0,
+      lastStepCycle: 0,
+      wasMoving: false,
+    };
+
+    function applyPreset(idx) {
+      const p = presets[idx] || presets[0];
+      player.pos.copy(p.pos);
+      player.vel.set(0, 0, 0);
+      player.onGround = true;
+      camera.position.copy(player.pos);
+      camera.lookAt(p.lookAt);
+
+      document.querySelectorAll(".hud-btn[data-preset]").forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.dataset.preset) === idx);
+      });
+    }
+
+    applyPreset(0);
+
+    // Compute walkable floor/bleacher surface height at (x, z)
+    function getSurfaceHeight(x, z) {
+      const inBleacherX = Math.abs(x) <= 11.55;
+      if (inBleacherX && z <= -9.15) {
+        // Back bleachers: 10 tiers from z = -9.15 to -12.45
+        const dist = Math.min(3.30, Math.max(0, -9.15 - z));
+        const tier = Math.min(9, Math.floor(dist / 0.33));
+        return 0.34 + tier * 0.25;
+      }
+      if (inBleacherX && z >= 9.15) {
+        // Near bleachers: 10 tiers from z = 9.15 to 12.45
+        const dist = Math.min(3.30, Math.max(0, z - 9.15));
+        const tier = Math.min(9, Math.floor(dist / 0.33));
+        return 0.34 + tier * 0.25;
+      }
+      return 0.0;
+    }
+
+    function resolveCollisions(pos) {
+      // Room perimeter wall limits
+      pos.x = Math.max(-17.85, Math.min(17.85, pos.x));
+      pos.z = Math.max(-12.10, Math.min(12.10, pos.z));
+
+      // Scorer's table AABB (x in [-1.45, 1.45], z in [-8.75, -7.65])
+      if (Math.abs(pos.x) < 1.55 && pos.z > -8.95 && pos.z < -7.50) {
+        const dx = 1.55 - Math.abs(pos.x);
+        const dzFront = Math.abs(pos.z - (-7.50));
+        const dzBack = Math.abs(pos.z - (-8.95));
+        if (dx < dzFront && dx < dzBack) {
+          pos.x = pos.x >= 0 ? 1.55 : -1.55;
+        } else if (dzFront < dzBack) {
+          pos.z = -7.50;
+        } else {
+          pos.z = -8.95;
+        }
+      }
+    }
+
+    // --- Input Handling (Safe PointerLock + Drag Fallback + Dual-Thumb Mobile Touch) ---
+    const keys = new Set();
+    let dragging = false;
+    let isLocked = false;
+    let prevMouse = { x: 0, y: 0 };
+    const euler = new THREE.Euler(0, 0, 0, "YXZ");
+
+    const joyState = { active: false, id: null, x: 0, y: 0, sprint: false };
+    const lookTouchState = { active: false, id: null, prevX: 0, prevY: 0 };
+
+    function rotateCameraBy(dx, dy, sens = 0.0024) {
+      euler.setFromQuaternion(camera.quaternion);
+      euler.y -= dx * sens;
+      euler.x = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, euler.x - dy * sens));
+      camera.quaternion.setFromEuler(euler);
+    }
+
+    function tryRequestPointerLock() {
+      if (isTouchDevice) return;
+      try {
+        const el = renderer.domElement;
+        if (el && el.requestPointerLock) {
+          const p = el.requestPointerLock();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    document.addEventListener("pointerlockchange", () => {
+      isLocked = document.pointerLockElement === renderer.domElement;
+      document.body.classList.toggle("locked", isLocked);
+    });
+
+    async function activateAudio() {
+      await audio.init();
+      audioDot.classList.add("on");
+      audioText.textContent = "空間音效運行中 (HRTF + 體育館殘響)";
+    }
+
+    btnEnter.addEventListener("click", async () => {
+      await activateAudio();
+      overlay.classList.add("hidden");
+      if (isTouchDevice) {
+        tryFullscreenLandscape();
+      } else {
+        tryRequestPointerLock();
+      }
+    });
+
+    // Virtual Joystick Touch Handlers (Left Thumb)
+    function updateJoystickFromTouch(touch) {
+      const rect = joystickZone.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxR = rect.width * 0.40;
+      let dx = touch.clientX - cx;
+      let dy = touch.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      const normDist = Math.min(1, dist / maxR);
+      joyState.x = dx / maxR;
+      joyState.y = -dy / maxR; // up = +1 forward
+      joyState.sprint = normDist > 0.78;
+      joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      joystickZone.classList.toggle("sprinting", joyState.sprint);
+    }
+
+    function resetJoystick() {
+      joyState.active = false;
+      joyState.id = null;
+      joyState.x = 0;
+      joyState.y = 0;
+      joyState.sprint = false;
+      joystickKnob.style.transform = "translate(0px, 0px)";
+      joystickZone.classList.remove("sprinting");
+    }
+
+    joystickZone.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      if (!audio.enabled) activateAudio();
+      if (joyState.active) return;
+      const t = e.changedTouches[0];
+      joyState.active = true;
+      joyState.id = t.identifier;
+      updateJoystickFromTouch(t);
+    }, { passive: false });
+
+    joystickZone.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyState.id) {
+          updateJoystickFromTouch(t);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    joystickZone.addEventListener("touchend", (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyState.id) { resetJoystick(); break; }
+      }
+    });
+    joystickZone.addEventListener("touchcancel", resetJoystick);
+
+    // Right-Side Look Touch Handlers (Right Thumb)
+    lookZone.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      if (!audio.enabled) activateAudio();
+      if (lookTouchState.active) return;
+      const t = e.changedTouches[0];
+      lookTouchState.active = true;
+      lookTouchState.id = t.identifier;
+      lookTouchState.prevX = t.clientX;
+      lookTouchState.prevY = t.clientY;
+    }, { passive: false });
+
+    lookZone.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookTouchState.id) {
+          const dx = t.clientX - lookTouchState.prevX;
+          const dy = t.clientY - lookTouchState.prevY;
+          lookTouchState.prevX = t.clientX;
+          lookTouchState.prevY = t.clientY;
+          rotateCameraBy(dx, dy, 0.0042);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    function endLookTouch(e) {
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookTouchState.id) {
+          lookTouchState.active = false;
+          lookTouchState.id = null;
+          break;
+        }
+      }
+    }
+    lookZone.addEventListener("touchend", endLookTouch);
+    lookZone.addEventListener("touchcancel", endLookTouch);
+
+    // Mobile Action Buttons
+    touchJump.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      if (!audio.enabled) activateAudio();
+      if (player.onGround) {
+        player.vel.y = 4.6;
+        player.onGround = false;
+      }
+    }, { passive: false });
+
+    touchCrouch.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      player.crouching = !player.crouching;
+      touchCrouch.classList.toggle("active", player.crouching);
+    }, { passive: false });
+
+    touchBounce.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      spawnBasketball();
+    }, { passive: false });
+
+    renderer.domElement.addEventListener("mousedown", async (e) => {
+      await activateAudio();
+      if (!isLocked && overlay.classList.contains("hidden")) {
+        dragging = true;
+        prevMouse = { x: e.clientX, y: e.clientY };
+      }
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (isLocked) {
+        rotateCameraBy(e.movementX || 0, e.movementY || 0);
+      } else if (dragging) {
+        const dx = e.clientX - prevMouse.x;
+        const dy = e.clientY - prevMouse.y;
+        prevMouse = { x: e.clientX, y: e.clientY };
+        rotateCameraBy(dx, dy);
+      }
+    });
+    window.addEventListener("mouseup", () => { dragging = false; });
+
+    function spawnBasketball() {
+      if (!audio.enabled) activateAudio();
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      fwd.y = 0;
+      fwd.normalize();
+      ballState.pos.copy(player.pos).addScaledVector(fwd, 1.4);
+      ballState.pos.y = Math.max(1.3, player.pos.y - 0.25);
+      ballState.vel.copy(fwd).multiplyScalar(2.6);
+      ballState.vel.y = 0.6;
+      ballState.bounces = 0;
+      ballState.active = true;
+      basketball.visible = true;
+      basketball.position.copy(ballState.pos);
+    }
+
+    btnBounce.addEventListener("click", spawnBasketball);
+
+    document.querySelectorAll(".hud-btn[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!audio.enabled) activateAudio();
+        applyPreset(Number(btn.dataset.preset));
+      });
+    });
+
+    btnMute.addEventListener("click", () => {
+      audio.setMuted(!audio.muted);
+      btnMute.textContent = audio.muted ? "解除靜音 (M)" : "靜音 (M)";
+      btnMute.classList.toggle("active", audio.muted);
+    });
+
+    volSlider.addEventListener("input", (e) => {
+      audio.setVolume(parseFloat(e.target.value));
+    });
+
+    window.addEventListener("keydown", (e) => {
+      keys.add(e.code);
+      if (e.code === "Digit1") applyPreset(0);
+      if (e.code === "Digit2") applyPreset(1);
+      if (e.code === "Digit3") applyPreset(2);
+      if (e.code === "Digit4") applyPreset(3);
+      if (e.code === "KeyH") hud.classList.toggle("hidden");
+      if (e.code === "KeyF" && overlay.classList.contains("hidden")) {
+        if (!isLocked) tryRequestPointerLock();
+        else if (document.exitPointerLock) document.exitPointerLock();
+      }
+      if (e.code === "KeyM") btnMute.click();
+      if (e.code === "KeyE") spawnBasketball();
+      if (e.code === "KeyC") player.crouching = !player.crouching;
+      if (e.code === "Space" && player.onGround) {
+        player.vel.y = 4.6;
+        player.onGround = false;
+      }
+    });
+    window.addEventListener("keyup", (e) => { keys.delete(e.code); });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      updateOrientationPrompt();
+    });
+    window.addEventListener("orientationchange", () => {
+      setTimeout(updateOrientationPrompt, 120);
+    });
+
+    // --- Main Animation Loop ---
+    const clock = new THREE.Clock();
+    const fwdVec = new THREE.Vector3();
+    const rightVec = new THREE.Vector3();
+    const moveDir = new THREE.Vector3();
+    const listenerFwd = new THREE.Vector3();
+    const listenerUp = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+
+      // Movement vector in XZ plane from camera orientation
+      camera.getWorldDirection(fwdVec);
+      fwdVec.y = 0;
+      if (fwdVec.lengthSq() > 1e-6) fwdVec.normalize();
+      rightVec.crossVectors(fwdVec, camera.up).normalize();
+
+      moveDir.set(0, 0, 0);
+      if (keys.has("KeyW") || keys.has("ArrowUp")) moveDir.add(fwdVec);
+      if (keys.has("KeyS") || keys.has("ArrowDown")) moveDir.sub(fwdVec);
+      if (keys.has("KeyD") || keys.has("ArrowRight")) moveDir.add(rightVec);
+      if (keys.has("KeyA") || keys.has("ArrowLeft")) moveDir.sub(rightVec);
+
+      const joyMag = Math.hypot(joyState.x, joyState.y);
+      if (joyMag > 0.12) {
+        moveDir.addScaledVector(fwdVec, joyState.y);
+        moveDir.addScaledVector(rightVec, joyState.x);
+      }
+
+      const running = keys.has("ShiftLeft") || keys.has("ShiftRight") || joyState.sprint;
+      const speedFactor = joyMag > 0.12 ? Math.min(1, joyMag) : 1.0;
+      const speed = (player.crouching ? 2.2 : (running ? 6.8 : 4.1)) * speedFactor;
+      const isMoving = moveDir.lengthSq() > 0.001;
+      if (isMoving) moveDir.normalize();
+
+      // Smooth horizontal velocity
+      const targetVx = moveDir.x * speed;
+      const targetVz = moveDir.z * speed;
+      const accel = isMoving ? 14.0 : 10.0;
+      player.vel.x += (targetVx - player.vel.x) * Math.min(1, accel * dt);
+      player.vel.z += (targetVz - player.vel.z) * Math.min(1, accel * dt);
+
+      // Horizontal step & collision
+      player.pos.x += player.vel.x * dt;
+      player.pos.z += player.vel.z * dt;
+      resolveCollisions(player.pos);
+
+      // Vertical surface / gravity
+      const surfY = getSurfaceHeight(player.pos.x, player.pos.z);
+      const targetEye = player.crouching ? 1.05 : 1.70;
+      player.eyeHeight += (targetEye - player.eyeHeight) * Math.min(1, 10 * dt);
+      const targetCamY = surfY + player.eyeHeight;
+
+      if (!player.onGround || player.pos.y > targetCamY + 0.04) {
+        player.vel.y -= 13.5 * dt;
+        player.pos.y += player.vel.y * dt;
+        if (player.pos.y <= targetCamY) {
+          const impactVel = Math.abs(player.vel.y);
+          player.pos.y = targetCamY;
+          player.vel.y = 0;
+          player.onGround = true;
+          if (impactVel > 1.8) {
+            audio.playFootstep(player.pos.x, surfY, player.pos.z, { heavy: true, squeakChance: 0.45 });
+          }
+        }
+      } else {
+        // Smooth step-up / step-down onto bleacher tiers
+        player.pos.y += (targetCamY - player.pos.y) * Math.min(1, 14 * dt);
+        player.onGround = true;
+      }
+
+      // Gait head-bob & synchronized footstep audio
+      const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
+      let bobOffset = 0;
+      if (player.onGround && horizSpeed > 0.65) {
+        const strideFreq = running ? 11.2 : 7.6;
+        player.bobPhase += dt * strideFreq;
+        bobOffset = Math.sin(player.bobPhase * 2.0) * (running ? 0.042 : 0.025);
+
+        const stepCycle = Math.floor(player.bobPhase / Math.PI);
+        if (stepCycle !== player.lastStepCycle) {
+          player.lastStepCycle = stepCycle;
+          const squeakChance = !player.wasMoving ? 0.45 : (running ? 0.35 : 0.14);
+          audio.playFootstep(player.pos.x, surfY, player.pos.z, { running, squeakChance });
+        }
+        player.wasMoving = true;
+      } else {
+        player.wasMoving = false;
+      }
+
+      camera.position.set(player.pos.x, player.pos.y + bobOffset, player.pos.z);
+
+      // Update Web Audio 3D HRTF Listener
+      camera.getWorldDirection(listenerFwd);
+      listenerUp.copy(camera.up).applyQuaternion(camera.quaternion);
+      audio.updateListener(camera.position, listenerFwd, listenerUp);
+
+      // Update Interactive Basketball Physics & Acoustic Bounces
+      if (ballState.active) {
+        ballState.vel.y -= 9.81 * dt;
+        ballState.pos.addScaledVector(ballState.vel, dt);
+        if (Math.abs(ballState.pos.x) > 18.2) {
+          ballState.pos.x = Math.sign(ballState.pos.x) * 18.2;
+          ballState.vel.x *= -0.78;
+        }
+        if (Math.abs(ballState.pos.z) > 12.2) {
+          ballState.pos.z = Math.sign(ballState.pos.z) * 12.2;
+          ballState.vel.z *= -0.78;
+        }
+        const ballFloor = getSurfaceHeight(ballState.pos.x, ballState.pos.z) + 0.12;
+        if (ballState.pos.y <= ballFloor) {
+          ballState.pos.y = ballFloor;
+          const vDown = Math.abs(ballState.vel.y);
+          if (vDown > 0.45) {
+            ballState.vel.y = vDown * 0.77;
+            ballState.vel.x *= 0.92;
+            ballState.vel.z *= 0.92;
+            ballState.bounces++;
+            audio.playBallBounce(ballState.pos.x, ballFloor, ballState.pos.z, Math.min(1.0, vDown / 5.5));
+          } else {
+            ballState.vel.y = 0;
+            ballState.vel.x *= 0.96;
+            ballState.vel.z *= 0.96;
+          }
+        }
+        basketball.position.copy(ballState.pos);
+        basketball.rotation.x += ballState.vel.z * dt * 4.0;
+        basketball.rotation.z -= ballState.vel.x * dt * 4.0;
+      }
+
+      // Update Telemetry HUD
+      if (!hud.classList.contains("hidden")) {
+        const surfText = surfY > 0.14 ? "木製看台階梯" : (Math.abs(player.pos.x) <= 14 && Math.abs(player.pos.z) <= 7.5 ? "楓木主球場內" : "場邊楓木地板");
+        surfaceLabel.textContent = `區域：${surfText}`;
+        coordsLabel.textContent = `X: ${player.pos.x.toFixed(1)}m, Y: ${player.pos.y.toFixed(1)}m, Z: ${player.pos.z.toFixed(1)}m`;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
